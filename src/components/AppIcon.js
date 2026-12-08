@@ -20,7 +20,8 @@ function AppIcon({ id, size = "28px" }) {
       handbook: 'handbook.svg',
       antraege: 'handbook.svg',
       fobizz: 'fobizztools.svg',
-      schulportal: 'handbook.svg'
+      schulportal: 'handbook.svg',
+      notenapp: 'notenapp.svg'
     };
 
     return `icons/${iconMap[id] || 'link.svg'}`;

@@ -67,6 +67,7 @@ export const URLS = {
   FOBIZZ: 'https://tools.fobizz.com/',                                    // Educational tools
   WIKI: 'https://wiki.bbz-rd-eck.com',                                    // Internal wiki/documentation
   SCHULPORTAL: 'https://portal.schule-sh.de/',                              // School portal
+  NOTENAPP: 'https://noten.bbz-rd-eck.com',                               // Notenverwaltung (nur Lehrkraefte)
   HANDBOOK: 'https://viflow.bbz-rd-eck.de/viflow/',                       // Process handbook
   ANTRAEGE: 'https://dms.bbz-rd-eck.de/',                                // Document management system
 };

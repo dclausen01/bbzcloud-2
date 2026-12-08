@@ -105,6 +105,18 @@ const colors = {
     800: '#00838f',
     900: '#006064',
   },
+  notenapp: {
+    50: '#e8eaf6',
+    100: '#c5cae9',
+    200: '#9fa8da',
+    300: '#7986cb',
+    400: '#5c6bc0',
+    500: '#3f51b5',
+    600: '#3949ab',
+    700: '#303f9f',
+    800: '#283593',
+    900: '#1a237e',
+  },
   cryptpad: {
     50: '#e0f4f5',
     100: '#b3e0e5',
@@ -247,6 +259,13 @@ const components = {
         color: 'white',
         _hover: {
           bg: props.colorMode === 'dark' ? 'taskcards.700' : 'taskcards.600',
+        },
+      }),
+      notenapp: (props) => ({
+        bg: props.colorMode === 'dark' ? 'notenapp.600' : 'notenapp.500',
+        color: 'white',
+        _hover: {
+          bg: props.colorMode === 'dark' ? 'notenapp.700' : 'notenapp.600',
         },
       }),
       cryptpad: (props) => ({

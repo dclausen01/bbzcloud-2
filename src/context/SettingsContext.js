@@ -14,6 +14,13 @@ const standardApps = {
     "url": "https://viflow.bbz-rd-eck.de/viflow/",
     "buttonVariant": "solid"
   },
+  // Frueher in der Leiste; jetzt im Apps-Menue (fuer alle sichtbar)
+  "CryptPad": {
+    "id": "CryptPad",
+    "title": "CryptPad",
+    "url": URLS.CRYPTPAD,
+    "buttonVariant": "solid"
+  },
   "Hubbs": {
     "id": "Hubbs",
     "title": "Hubbs",
@@ -125,11 +132,13 @@ const defaultSettings = {
       buttonVariant: 'nextcloud',
       zoom: ZOOM_CONFIG.DEFAULT_ZOOM
     },
-    cryptpad: {
+    // Nur fuer Lehrkraefte (siehe filterNavigationButtons in App.js).
+    // Anmeldung mit dem WebUntis-Login (Lehrerkuerzel) und dem normalen Passwort.
+    notenapp: {
       visible: true,
-      url: URLS.CRYPTPAD,
-      title: 'CryptPad',
-      buttonVariant: 'cryptpad',
+      url: URLS.NOTENAPP,
+      title: 'NotenApp',
+      buttonVariant: 'notenapp',
       zoom: ZOOM_CONFIG.DEFAULT_ZOOM
     },
     taskcards: {
