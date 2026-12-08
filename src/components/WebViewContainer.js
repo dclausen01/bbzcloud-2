@@ -154,6 +154,34 @@ const INJECTION_STALE_MS = 45000;
 // `input#username` bleibt als Rueckfall fuer die alte Oberflaeche.
 const SCHULCLOUD_EMAIL_SELECTOR = 'input#email, input#username[type="text"]';
 
+// BBZ Chat laeuft in derselben Ansicht wie schul.cloud ('schulcloud') und
+// meldet sich ganz anders an (POST /api/login statt Formular).
+const BBZ_CHAT_HOST = 'chat.bbz-rd-eck.com';
+const isBbzChatUrl = (url) => {
+  try {
+    return new URL(url).hostname === BBZ_CHAT_HOST;
+  } catch (_) {
+    return false;
+  }
+};
+
+// Antwort von BBZ Chats /api/login lesbar machen. Neuere Server nennen den
+// Schritt, an dem es scheiterte ('credentials', 'unlock', 'session'), und
+// die Meldung von schul.cloud. Aeltere liefern nur { error }.
+const describeBbzChatLoginError = (body) => {
+  let data = null;
+  try { data = JSON.parse(body || ''); } catch (_) { /* kein JSON */ }
+  const stage = data && typeof data.stage === 'string' ? data.stage : '';
+  const serverMessage = data && typeof data.error === 'string' ? data.error.trim().slice(0, 200) : '';
+  const hint =
+    stage === 'credentials'
+      ? 'Die Anmeldung bei schul.cloud mit E-Mail-Adresse und Passwort ist fehlgeschlagen.'
+      : stage === 'unlock'
+        ? 'E-Mail-Adresse und Passwort stimmen, aber das Verschlüsselungskennwort passt nicht.'
+        : 'Der Server hat die Anmeldung zurückgewiesen.';
+  return { stage, serverMessage, hint };
+};
+
 // Apps, deren Loginmaske asynchron erscheint oder mehrstufig ist. Der Wächter
 // prüft mit diesen Snippets im Seitenkontext, ob noch eine Anmeldung aussteht.
 //
@@ -519,6 +547,8 @@ const HAS_UNSAVED_TEXT_JS = `(function() {
 // Nach so langer Zeit wird der BBZ-Chat-Spinner ausgeblendet, damit der Nutzer
 // die Seite darunter sieht und selbst handeln kann.
 const BBZ_CHAT_OVERLAY_TIMEOUT_MS = 30 * 1000;
+// Feste ID, damit die Stopp-Meldung nicht mehrfach gestapelt wird
+const BBZ_CHAT_STOP_TOAST_ID = 'bbzchat-autologin-stopped';
 
 // Hoechstzahl tatsaechlich abgeschickter /api/login-Aufrufe fuer BBZ Chat.
 //
@@ -1178,6 +1208,32 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // URL-Cache beim Mount aus den bestehenden Ansichten fuellen.
+  //
+  // "App neu laden" (Einstellungen) laedt nur das Hauptfenster neu; die
+  // WebContentsViews laufen im Main-Prozess weiter und navigieren dabei nicht.
+  // Ohne neues did-navigate blieb wcvUrlsRef leer — fuer BBZ Chat hiess das:
+  // "nicht auf chat.bbz-rd-eck.com", also lief die schul.cloud-Anmeldung auf
+  // der Chat-Seite, fuellte nur das Passwort aus und klickte alle 2,5 s auf
+  // "Anmelden". Beim Erststart existieren die Ansichten noch nicht; dann
+  // liefert getState null und did-navigate fuellt den Cache wie gehabt.
+  useEffect(() => {
+    let cancelled = false;
+    const seedWcvUrls = async () => {
+      for (const id of WCV_APPS) {
+        try {
+          const state = await window.electron.view.getState(id);
+          if (cancelled) return;
+          if (state && state.url && !wcvUrlsRef.current[id]) {
+            wcvUrlsRef.current[id] = state.url;
+          }
+        } catch (_) { /* Ansicht existiert nicht */ }
+      }
+    };
+    seedWcvUrls();
+    return () => { cancelled = true; };
+  }, []);
+
   // Loading state for WCV apps — mirrors what the webview events do for regular apps
   useEffect(() => {
     const unsubscribe = window.electron.view.onEvent((event) => {
@@ -1275,10 +1331,23 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
 
   // Returns a proxy object for WCV apps so injectCredentials can work unmodified.
   // executeJavaScript is routed through IPC; getURL reads the cached URL.
+  //
+  // getLiveURL fragt dagegen den Main-Prozess, was die Ansicht WIRKLICH zeigt.
+  // Der Cache wird nur aus did-navigate-Ereignissen gefuellt und ist nach
+  // "App neu laden" leer, obwohl die Ansichten weiterlaufen (siehe
+  // seedWcvUrls). Wer anhand der URL entscheidet, WIE angemeldet wird, nimmt
+  // deshalb getLiveURL.
   const getWcvProxy = useCallback((id) => ({
     executeJavaScript: (code, userGesture) =>
       window.electron.view.executeJavaScript(id, code, userGesture),
     getURL: () => wcvUrlsRef.current[id] || '',
+    getLiveURL: async () => {
+      try {
+        const state = await window.electron.view.getState(id);
+        if (state && state.url) return state.url;
+      } catch (_) { /* Ansicht (noch) nicht da */ }
+      return wcvUrlsRef.current[id] || '';
+    },
     reload: () => window.electron.view.reload(id),
   }), []);
 
@@ -1680,13 +1749,20 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
     bbzChatOverlayGaveUpRef.current = true;
     setBbzChatLoginActive(false);
     console.warn(`[BBZ Chat] ${title}: ${description}`);
-    toast({
+    // Immer nur EINE Meldung: jeder Reload gibt einen neuen Versuch frei, und
+    // weil die Meldung stehen bleibt, stapelten sich sonst mehrere gleiche.
+    const toastOptions = {
       title,
       description,
       status: 'error',
       duration: null,
       isClosable: true,
-    });
+    };
+    if (toast.isActive(BBZ_CHAT_STOP_TOAST_ID)) {
+      toast.update(BBZ_CHAT_STOP_TOAST_ID, toastOptions);
+    } else {
+      toast({ id: BBZ_CHAT_STOP_TOAST_ID, ...toastOptions });
+    }
   // toast ist stabil, setBbzChatLoginActive ist ein React-Setter
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2358,8 +2434,15 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
             console.log('[schul.cloud] Encryption password loaded:', schulcloudEncryptionPassword ? 'YES' : 'NO');
 
             // Check if we're on BBZ Chat (chat.bbz-rd-eck.com)
-            const currentUrl = webview.getURL();
-            const isBbzChat = currentUrl.includes('chat.bbz-rd-eck.com');
+            //
+            // Die tatsaechlich angezeigte URL nehmen, nicht den Cache: der ist
+            // nach "App neu laden" leer, und dann lief hier die schul.cloud-
+            // Anmeldung auf der Chat-Seite (nur Passwort ausgefuellt, Dauer-
+            // Klick auf "Anmelden").
+            const currentUrl = (typeof webview.getLiveURL === 'function'
+              ? await webview.getLiveURL()
+              : '') || webview.getURL();
+            const isBbzChat = isBbzChatUrl(currentUrl);
             console.log('[schul.cloud] Current URL:', currentUrl);
             console.log('[schul.cloud] Is BBZ Chat:', isBbzChat);
 
@@ -2495,11 +2578,17 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
                 (status >= 400 && status < 500 && status !== 408 && status !== 429);
 
               if (rejected) {
+                // Den Grund mit anzeigen: In BBZ Cloud lassen sich die
+                // Entwicklertools nicht oeffnen, und "abgelehnt" allein half
+                // bei der Fehlersuche nicht weiter.
+                const { stage, serverMessage, hint } = describeBbzChatLoginError(loginResult.body);
+                console.warn('[BBZ Chat] Anmeldung abgelehnt:', status, stage || '(ohne Schritt)', serverMessage);
                 stopBbzChatAutoLogin(
                   id,
                   'BBZ Chat: Anmeldedaten abgelehnt',
-                  'Der Server hat die Anmeldung zurückgewiesen — meist stimmt das Verschlüsselungskennwort nicht. ' +
-                  'Bitte in den Einstellungen prüfen und die App danach neu laden. ' +
+                  `${hint} ` +
+                  (serverMessage ? `Meldung des Servers: „${serverMessage}“. ` : '') +
+                  'Bitte die Zugangsdaten in den Einstellungen prüfen und die App danach neu laden. ' +
                   'Die automatische Anmeldung wurde gestoppt, damit nicht laufend neue Geräte in schul.cloud angelegt werden.'
                 );
                 break;
@@ -2508,6 +2597,7 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
               // Serverstoerung oder Netzproblem: noch einmal versuchen, aber
               // nur innerhalb von MAX_BBZCHAT_LOGIN_CALLS.
               console.warn('[BBZ Chat] Anmeldung vorerst fehlgeschlagen:', loginState, status,
+                loginResult.body || loginResult.message || '',
                 `(Versuch ${bbzChatLoginCallsRef.current}/${MAX_BBZCHAT_LOGIN_CALLS})`);
               break;
             }
@@ -2561,6 +2651,10 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
                 const onEncryptionPage = !!encryptionButton || !!encryptionInput;
 
                 const state = {
+                  // Schutz gegen ein Wettrennen mit der Navigation: wechselt die
+                  // Ansicht zwischen URL-Pruefung und diesem Skript auf BBZ Chat,
+                  // darf hier nichts ausgefuellt werden (siehe unten).
+                  onBbzChat: location.hostname === ${JSON.stringify(BBZ_CHAT_HOST)},
                   emailInput: !!emailInput,
                   // Ist das E-Mail-Feld schon befuellt? Ohne diese Information
                   // laesst sich "E-Mail-Schritt noch offen" nicht von "E-Mail
@@ -2585,6 +2679,17 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
             `);
 
             console.log('[schul.cloud] Login state detected:', JSON.stringify(loginState, null, 2));
+
+            if (!loginState) break;
+
+            // Die schul.cloud-Formularlogik passt nicht auf BBZ Chat: dort hat
+            // das E-Mail-Feld keine id, sie hielt die Seite fuer den Passwort-
+            // Schritt, fuellte nur das Passwort aus und klickte "Anmelden".
+            // Der naechste Waechter-Tick nimmt dann den richtigen Weg.
+            if (loginState.onBbzChat) {
+              console.warn('[schul.cloud] Seite ist BBZ Chat - schul.cloud-Anmeldung uebersprungen');
+              break;
+            }
 
             if (loginState.loggedIn) {
               // Already logged in or on post-login page, no action needed
