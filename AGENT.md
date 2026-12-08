@@ -60,6 +60,41 @@ Der BBB-Server läuft auf Greenlight 3 (React-SPA) statt Greenlight 2 (Rails):
   Der Auto-Login wird deshalb zusätzlich bei `did-navigate`/`did-navigate-in-page`
   auf die `/signin`-Route ausgelöst (`WebViewContainer.js`).
 
+### Bildschirmfreigabe (`public/services/ScreenShare.js`)
+Electron lehnt `navigator.mediaDevices.getDisplayMedia()` ab, solange kein
+`session.setDisplayMediaRequestHandler` gesetzt ist — Jitsi, BBB und die
+schul.cloud-Videofunktion konnten in der App deshalb nie den Bildschirm teilen
+(Kamera/Mikrofon gingen, weil Electron diese Berechtigungen ohne eigenen
+Handler selbst erteilt).
+- `ScreenShare.installAll()` setzt den Handler in `app.on('ready')` auf
+  `defaultSession`, `persist:main` und jede später erzeugte Session
+  (`session-created`). Gilt damit für WebContentsViews, `<webview>` in
+  Popup-Fenstern und alle übrigen Fenster.
+- Die Freigabe wird **automatisch erlaubt**; der Nutzer wählt in einem eigenen
+  Fenster (`public/screen-picker/`, modal zum anfragenden Fenster) zwischen
+  „Gesamter Bildschirm" und einzelnem Fenster. Das Fenster ist bewusst ohne
+  React gebaut (Sandbox, strikte CSP, Bridge `window.screenPicker`).
+- **Windows:** Option „Computerton mitübertragen" (`audio: 'loopback'`), nur
+  wenn die Seite Ton anfragt. Laut Electron-Doku gibt es Loopback nur unter
+  Windows. Loopback nimmt den gesamten Systemton auf — auch die Konferenz
+  selbst, daher der Echo-Hinweis im Dialog.
+- **macOS:** braucht die Systemberechtigung „Bildschirm- & Systemaudioaufnahme"
+  (ältere Versionen: „Bildschirmaufnahme"). Fehlt sie, löst der erste Versuch
+  die macOS-Abfrage aus (Flag `screenShare.macPermissionRequested` im
+  electron-store), jeder weitere zeigt einen Hinweis mit Direktlink in die
+  Systemeinstellungen. Nach dem Erteilen muss die App neu gestartet werden.
+  `useSystemPicker` wird bewusst nicht genutzt (experimentell, nur macOS 15+,
+  bekannte Hänger).
+- **Linux/Wayland** (`XDG_SESSION_TYPE=wayland` und `WAYLAND_DISPLAY`): Apps
+  dürfen Bildschirme/Fenster dort nicht selbst auflisten. `getSources` öffnet
+  den Systemdialog (xdg-desktop-portal/PipeWire) und liefert die eine
+  gewählte Quelle — das eigene Auswahlfenster entfällt dann.
+- **Linux/X11:** eigenes Auswahlfenster wie unter Windows.
+- Abbrechen (Escape, „Abbrechen", Fenster schließen) lehnt mit `AbortError` ab;
+  Jitsi wertet das als Abbruch durch den Nutzer.
+- Die externe Übergabe von BBB-Konferenzen und `meet.stashcat.com`
+  (`externalLinks.js`) ist davon unabhängig und bleibt vorerst bestehen.
+
 ### Zugangsdaten im Schlüsselbund (`CredentialStore.js`)
 Alle Felder eines Service liegen in **einem** Keychain-Eintrag als JSON
 (Account `credentials`), nicht mehr in acht Einzel-Einträgen. Grund: macOS

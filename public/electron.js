@@ -18,6 +18,7 @@ const viewManager = require('./services/ViewManager');
 const overlayWindow = require('./services/OverlayWindow');
 const { shouldOpenExternally, isUnmatchedBbbNavigation } = require('./services/externalLinks');
 const credentialStore = require('./services/CredentialStore');
+const screenShare = require('./services/ScreenShare');
 
 // Update check interval (15 minutes)
 const UPDATE_CHECK_INTERVAL = 15 * 60 * 1000;
@@ -2134,6 +2135,22 @@ app.on('ready', async () => {
     ses.setSpellCheckerDictionaryDownloadURL('https://localhost/disabled');
     if (process.platform !== 'darwin') {
       ses.setSpellCheckerLanguages(['de', 'en-GB']);
+    }
+
+    // Bildschirmfreigabe (getDisplayMedia) fuer Jitsi, BigBlueButton und
+    // schul.cloud: ohne diesen Handler lehnt Electron jede Freigabe ab.
+    // Auswahlfenster und Plattform-Besonderheiten: services/ScreenShare.js.
+    // Eigener try-Block: ein Fehler hier darf den App-Start nicht verhindern.
+    try {
+      screenShare.configure({
+        isDev,
+        store,
+        getFallbackWindow: () => mainWindow,
+        getTheme: () => globalTheme,
+      });
+      screenShare.installAll([session.defaultSession, ses]);
+    } catch (error) {
+      console.error('[ScreenShare] Handler konnte nicht installiert werden:', error);
     }
 
     await copyAssetsIfNeeded();

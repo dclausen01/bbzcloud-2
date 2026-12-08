@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:;"
+    />
+    <title>Bildschirm freigeben</title>
+    <link rel="stylesheet" href="picker.css" />
+  </head>
+  <body>
+    <main class="picker">
+      <header class="header">
+        <h1 id="title">Bildschirm freigeben</h1>
+        <p id="subtitle" class="subtitle">
+          Wählen Sie aus, was die anderen Teilnehmenden sehen sollen.
+        </p>
+      </header>
+
+      <div class="toolbar">
+        <div class="tabs" role="tablist" aria-label="Art der Freigabe">
+          <button type="button" role="tab" id="tab-screen" data-tab="screen"
+                  aria-controls="panel" aria-selected="true">
+            Gesamter Bildschirm <span class="count" id="count-screen"></span>
+          </button>
+          <button type="button" role="tab" id="tab-window" data-tab="window"
+                  aria-controls="panel" aria-selected="false" tabindex="-1">
+            Fenster <span class="count" id="count-window"></span>
+          </button>
+        </div>
+        <button type="button" id="refresh" class="link-button">Aktualisieren</button>
+      </div>
+
+      <section id="panel" class="panel" role="tabpanel" aria-labelledby="tab-screen">
+        <div id="grid" class="grid" role="radiogroup" aria-labelledby="tab-screen"></div>
+        <p id="empty" class="empty" hidden>Keine Fenster gefunden.</p>
+        <p id="loading" class="empty">Vorschau wird geladen …</p>
+      </section>
+
+      <footer class="footer">
+        <label id="audio-row" class="audio" hidden>
+          <input type="checkbox" id="audio" />
+          <span>
+            Computerton mitübertragen
+            <small>
+              Für Videos mit Ton. Übertragen wird der gesamte Computerton –
+              wer gleichzeitig spricht, hört sich dabei evtl. selbst als Echo.
+            </small>
+          </span>
+        </label>
+        <div class="actions">
+          <button type="button" id="cancel" class="btn secondary">Abbrechen</button>
+          <button type="button" id="share" class="btn primary" disabled>Freigeben</button>
+        </div>
+      </footer>
+    </main>
+    <script src="picker.js"></script>
+  </body>
+</html>

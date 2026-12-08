@@ -1,6 +1,6 @@
 {
   "name": "bbzcloud",
-  "version": "2.5.18",
+  "version": "2.5.19",
   "description": "Die Desktop-App für die BBZ Cloud - eine All-in-One-Plattform für Unterricht und Zusammenarbeit",
   "main": "public/electron.js",
   "homepage": "./",
@@ -77,7 +77,8 @@
       "public/electron.js",
       "public/preload.js",
       "public/webview-preload.js",
-      "public/services/**/*"
+      "public/services/**/*",
+      "public/screen-picker/**/*"
     ],
     "extraResources": [
       {
