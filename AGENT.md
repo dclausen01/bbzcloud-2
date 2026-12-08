@@ -48,17 +48,58 @@ Die Benutzeroberfläche basiert auf React und ist modular aufgebaut:
 Der BBB-Server läuft auf Greenlight 3 (React-SPA) statt Greenlight 2 (Rails):
 - Loginseite: `https://bbb.bbz-rd-eck.de/signin` (vorher `/b/signin`) — `URLS.BBB_SIGNIN`.
 - Räume: `https://bbb.bbz-rd-eck.de/rooms/<friendly-id>` bzw. `/rooms/<friendly-id>/join` (vorher `/b/<friendly-id>`).
-- **Greenlight bleibt in der App**, nur die Übergabe an die eigentliche Konferenz
-  (`/bigbluebutton/api/join?…`, `/html5client/…`) wird im System-Browser geöffnet,
-  damit Kamera/Mikrofon/Bildschirmfreigabe funktionieren. Regeln zentral in
-  `public/services/externalLinks.js` (`shouldOpenExternally`), genutzt von
-  `electron.js` und `ViewManager.js`.
-- **Wichtig:** Greenlight 2 hat per Server-Redirect übergeben (`will-redirect`),
-  Greenlight 3 macht das im Client per `window.location.replace(joinUrl)` —
-  das feuert `will-navigate`. Beide Events werden in `electron.js` behandelt.
+- **Konferenzen laufen seit 2.6 in der App.** Greenlight 3 wechselt per
+  `window.location.replace(joinUrl)` im selben Tab zur Konferenz
+  (`/bigbluebutton/api/join?…` → `/html5client/…`), die Konferenz läuft also im
+  BBB-Tab. BBB-Links aus anderen Apps (z. B. Moodle) öffnen per `window.open`
+  ein App-Popup (`webview.html`). Bis 2.5 wurden Konferenzen an den
+  System-Browser übergeben (`externalLinks.js`), weil die Bildschirmfreigabe
+  in Electron fehlte — siehe „Bildschirmfreigabe“ unten.
+- Login-Wächter und Auto-Login greifen in der Konferenz nicht: der Wächter
+  prüft nur `/signin` und die Startseite `/`, die Injection liefert auf
+  `/html5client/…` `NO_FORM`.
 - Weil Greenlight 3 eine SPA ist, feuert beim Ab-/Anmelden kein `dom-ready`.
   Der Auto-Login wird deshalb zusätzlich bei `did-navigate`/`did-navigate-in-page`
   auf die `/signin`-Route ausgelöst (`WebViewContainer.js`).
+
+### Bildschirmfreigabe (`public/services/ScreenShare.js`)
+Electron lehnt `navigator.mediaDevices.getDisplayMedia()` ab, solange kein
+`session.setDisplayMediaRequestHandler` gesetzt ist — Jitsi, BBB und die
+schul.cloud-Videofunktion konnten in der App deshalb nie den Bildschirm teilen
+(Kamera/Mikrofon gingen, weil Electron diese Berechtigungen ohne eigenen
+Handler selbst erteilt).
+- `ScreenShare.installAll()` setzt den Handler in `app.on('ready')` auf
+  `defaultSession`, `persist:main` und jede später erzeugte Session
+  (`session-created`). Gilt damit für WebContentsViews, `<webview>` in
+  Popup-Fenstern und alle übrigen Fenster.
+- Die Freigabe wird **automatisch erlaubt**; der Nutzer wählt in einem eigenen
+  Fenster (`public/screen-picker/`, modal zum anfragenden Fenster) zwischen
+  „Gesamter Bildschirm" und einzelnem Fenster. Das Fenster ist bewusst ohne
+  React gebaut (Sandbox, strikte CSP, Bridge `window.screenPicker`).
+- **Windows:** Option „Computerton mitübertragen" (`audio: 'loopback'`), nur
+  wenn die Seite Ton anfragt. Laut Electron-Doku gibt es Loopback nur unter
+  Windows. Loopback nimmt den gesamten Systemton auf — auch die Konferenz
+  selbst, daher der Echo-Hinweis im Dialog.
+- **macOS:** braucht die Systemberechtigung „Bildschirm- & Systemaudioaufnahme"
+  (ältere Versionen: „Bildschirmaufnahme"). Fehlt sie, löst der erste Versuch
+  die macOS-Abfrage aus (Flag `screenShare.macPermissionRequested` im
+  electron-store), jeder weitere zeigt einen Hinweis mit Direktlink in die
+  Systemeinstellungen. Nach dem Erteilen muss die App neu gestartet werden.
+  `useSystemPicker` wird bewusst nicht genutzt (experimentell, nur macOS 15+,
+  bekannte Hänger).
+- **Linux/Wayland** (`XDG_SESSION_TYPE=wayland` und `WAYLAND_DISPLAY`): Apps
+  dürfen Bildschirme/Fenster dort nicht selbst auflisten. `getSources` öffnet
+  den Systemdialog (xdg-desktop-portal/PipeWire) und liefert die eine
+  gewählte Quelle — das eigene Auswahlfenster entfällt dann.
+- **Linux/X11:** eigenes Auswahlfenster wie unter Windows.
+- Abbrechen (Escape, „Abbrechen", Fenster schließen) lehnt mit `AbortError` ab;
+  Jitsi wertet das als Abbruch durch den Nutzer.
+- Seit 2.6 bleiben alle Konferenzen in der App (BBB im BBB-Tab, Jitsi/
+  `meet.stashcat.com` und `stash.cat/l/…` im App-Popup). Das Popup
+  (`webview.html`) sendet dafür denselben Chrome-User-Agent wie die
+  App-Ansichten: mit „Electron/…“ im UA schalten ältere Jitsi-Versionen auf
+  einen eigenen Electron-Bildschirmdialog um, und BBB prüft den Browser gegen
+  eine Liste.
 
 ### Zugangsdaten im Schlüsselbund (`CredentialStore.js`)
 Alle Felder eines Service liegen in **einem** Keychain-Eintrag als JSON

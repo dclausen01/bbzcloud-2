@@ -79,12 +79,21 @@
       <button class="nav-button" onclick="copyCurrentUrl()" title="URL kopieren">📋</button>
       <button class="nav-button" onclick="printPage()" title="Drucken">🖨️</button>
     </div>
-    <webview 
-      id="webview" 
-      allowpopups 
+    <!--
+      Derselbe Chrome-User-Agent wie in den App-Ansichten (ViewManager.js,
+      WebViewContainer.js). Mit dem Electron-Standard-UA ("Electron/…")
+      schalten Konferenzdienste auf Sonderwege um: ältere Jitsi-Versionen
+      erwarten dann einen eigenen Electron-Bildschirmdialog statt
+      getDisplayMedia, BigBlueButton prüft den Browser gegen eine Liste.
+      Konferenz-Links aus schul.cloud/BBZ Chat landen genau hier.
+    -->
+    <webview
+      id="webview"
+      allowpopups
       partition="persist:main"
       webpreferences="allowRunningInsecureContent"
       preload="./webview-preload.js"
+      useragent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     ></webview>
     <script>
       const webview = document.getElementById('webview');

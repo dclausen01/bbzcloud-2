@@ -16,8 +16,8 @@ const { v4: uuidv4 } = require('uuid');
 const DatabaseService = require('./services/DatabaseService');
 const viewManager = require('./services/ViewManager');
 const overlayWindow = require('./services/OverlayWindow');
-const { shouldOpenExternally, isUnmatchedBbbNavigation } = require('./services/externalLinks');
 const credentialStore = require('./services/CredentialStore');
+const screenShare = require('./services/ScreenShare');
 
 // Update check interval (15 minutes)
 const UPDATE_CHECK_INTERVAL = 15 * 60 * 1000;
@@ -1730,47 +1730,10 @@ app.on('web-contents-created', (event, contents) => {
   }); // end will-download
   } // end downloadHandlerSessions guard
 
-  // Konferenz-Übergabe an den System-Browser.
-  //
-  // Greenlight 2 hat per Server-Redirect auf die BBB-Join-URL geleitet
-  // ('will-redirect'), Greenlight 3 macht das im React-Client per
-  // window.location.replace() — das feuert 'will-navigate'. Beide Events
-  // werden geprüft, sonst landet die Konferenz im eingebetteten WebView.
-  const handoverToBrowser = (e, url) => {
-    if (!shouldOpenExternally(url)) {
-      // Diagnose: BBB-Navigation, die NICHT als Konferenz erkannt wurde.
-      // Laeuft eine Konferenz doch in der App, steht hier die tatsaechliche
-      // URL — damit ist die Regel gezielt nachziehbar statt geraten.
-      if (isUnmatchedBbbNavigation(url)) {
-        console.log('[BBB] Navigation bleibt in der App:', url);
-      }
-      return;
-    }
-    console.log('[BBB] Konferenz wird extern geoeffnet:', url);
-    e.preventDefault();
-
-    // Nur das Wrapper-Fenster schließen, das den Link geöffnet hat — niemals
-    // das Hauptfenster. Sonst bleibt ein leeres Fenster zurück.
-    let owner = null;
-    try {
-      owner = BrowserWindow.fromWebContents(contents);
-    } catch (_) { /* ignore */ }
-    if (!owner) {
-      try {
-        const host = contents.hostWebContents;
-        if (host) owner = BrowserWindow.fromWebContents(host);
-      } catch (_) { /* ignore */ }
-    }
-    if (owner && owner !== mainWindow && !owner.isDestroyed()) {
-      owner.close();
-    }
-
-    // open url in external browser and activate the browser
-    shell.openExternal(url, { activate: true });
-  };
-
-  contents.on('will-redirect', handoverToBrowser);
-  contents.on('will-navigate', handoverToBrowser);
+  // Videokonferenzen (BigBlueButton, Jitsi/meet.stashcat.com) laufen seit
+  // Version 2.6 in der App: die Bildschirmfreigabe stellt
+  // services/ScreenShare.js bereit. Die frühere Übergabe an den System-Browser
+  // (externalLinks.js, will-navigate/will-redirect) ist entfallen.
 
   // Show our custom Cut/Copy/Paste context menu for all webviews EXCEPT those
   // that ship their own JavaScript context menus (OWA, BBB, Nextcloud, Office 365).
@@ -1811,21 +1774,13 @@ app.on('web-contents-created', (event, contents) => {
   });
 
   contents.setWindowOpenHandler(({ url }) => {
-    // BBB-Konferenzen sowie Stashcat-Videokonferenz-Kurzlinks (Moderatoren-/
-    // Einladungslink, leiten auf meet.stashcat.com weiter) direkt extern
-    // oeffnen, damit kein leeres Wrapper-/Warte-Fenster zurueckbleibt
-    // (Warteanimation laeuft als In-App-Overlay im stashcat-chat-Hauptfenster).
-    if (shouldOpenExternally(url)) {
-      shell.openExternal(url);
+    // Handle all new windows with our webview wrapper — auch Konferenz-Links
+    // (stash.cat/l/…, meet.stashcat.com, BBB-Join-Links aus anderen Apps).
+    if (!url.includes('about:blank')) {
+      // Create window with the same session
+      createWebviewWindow(url, 'BBZCloud');
       return { action: 'deny' };
     }
-
-  // Handle all new windows with our webview wrapper
-  if (!url.includes('about:blank')) {
-    // Create window with the same session
-    createWebviewWindow(url, 'BBZCloud');
-    return { action: 'deny' };
-  }
 
     return { action: 'allow' };
   });
@@ -2134,6 +2089,22 @@ app.on('ready', async () => {
     ses.setSpellCheckerDictionaryDownloadURL('https://localhost/disabled');
     if (process.platform !== 'darwin') {
       ses.setSpellCheckerLanguages(['de', 'en-GB']);
+    }
+
+    // Bildschirmfreigabe (getDisplayMedia) fuer Jitsi, BigBlueButton und
+    // schul.cloud: ohne diesen Handler lehnt Electron jede Freigabe ab.
+    // Auswahlfenster und Plattform-Besonderheiten: services/ScreenShare.js.
+    // Eigener try-Block: ein Fehler hier darf den App-Start nicht verhindern.
+    try {
+      screenShare.configure({
+        isDev,
+        store,
+        getFallbackWindow: () => mainWindow,
+        getTheme: () => globalTheme,
+      });
+      screenShare.installAll([session.defaultSession, ses]);
+    } catch (error) {
+      console.error('[ScreenShare] Handler konnte nicht installiert werden:', error);
     }
 
     await copyAssetsIfNeeded();
