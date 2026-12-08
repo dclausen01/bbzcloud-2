@@ -48,14 +48,16 @@ Die Benutzeroberfläche basiert auf React und ist modular aufgebaut:
 Der BBB-Server läuft auf Greenlight 3 (React-SPA) statt Greenlight 2 (Rails):
 - Loginseite: `https://bbb.bbz-rd-eck.de/signin` (vorher `/b/signin`) — `URLS.BBB_SIGNIN`.
 - Räume: `https://bbb.bbz-rd-eck.de/rooms/<friendly-id>` bzw. `/rooms/<friendly-id>/join` (vorher `/b/<friendly-id>`).
-- **Greenlight bleibt in der App**, nur die Übergabe an die eigentliche Konferenz
-  (`/bigbluebutton/api/join?…`, `/html5client/…`) wird im System-Browser geöffnet,
-  damit Kamera/Mikrofon/Bildschirmfreigabe funktionieren. Regeln zentral in
-  `public/services/externalLinks.js` (`shouldOpenExternally`), genutzt von
-  `electron.js` und `ViewManager.js`.
-- **Wichtig:** Greenlight 2 hat per Server-Redirect übergeben (`will-redirect`),
-  Greenlight 3 macht das im Client per `window.location.replace(joinUrl)` —
-  das feuert `will-navigate`. Beide Events werden in `electron.js` behandelt.
+- **Konferenzen laufen seit 2.6 in der App.** Greenlight 3 wechselt per
+  `window.location.replace(joinUrl)` im selben Tab zur Konferenz
+  (`/bigbluebutton/api/join?…` → `/html5client/…`), die Konferenz läuft also im
+  BBB-Tab. BBB-Links aus anderen Apps (z. B. Moodle) öffnen per `window.open`
+  ein App-Popup (`webview.html`). Bis 2.5 wurden Konferenzen an den
+  System-Browser übergeben (`externalLinks.js`), weil die Bildschirmfreigabe
+  in Electron fehlte — siehe „Bildschirmfreigabe“ unten.
+- Login-Wächter und Auto-Login greifen in der Konferenz nicht: der Wächter
+  prüft nur `/signin` und die Startseite `/`, die Injection liefert auf
+  `/html5client/…` `NO_FORM`.
 - Weil Greenlight 3 eine SPA ist, feuert beim Ab-/Anmelden kein `dom-ready`.
   Der Auto-Login wird deshalb zusätzlich bei `did-navigate`/`did-navigate-in-page`
   auf die `/signin`-Route ausgelöst (`WebViewContainer.js`).
@@ -92,8 +94,12 @@ Handler selbst erteilt).
 - **Linux/X11:** eigenes Auswahlfenster wie unter Windows.
 - Abbrechen (Escape, „Abbrechen", Fenster schließen) lehnt mit `AbortError` ab;
   Jitsi wertet das als Abbruch durch den Nutzer.
-- Die externe Übergabe von BBB-Konferenzen und `meet.stashcat.com`
-  (`externalLinks.js`) ist davon unabhängig und bleibt vorerst bestehen.
+- Seit 2.6 bleiben alle Konferenzen in der App (BBB im BBB-Tab, Jitsi/
+  `meet.stashcat.com` und `stash.cat/l/…` im App-Popup). Das Popup
+  (`webview.html`) sendet dafür denselben Chrome-User-Agent wie die
+  App-Ansichten: mit „Electron/…“ im UA schalten ältere Jitsi-Versionen auf
+  einen eigenen Electron-Bildschirmdialog um, und BBB prüft den Browser gegen
+  eine Liste.
 
 ### Zugangsdaten im Schlüsselbund (`CredentialStore.js`)
 Alle Felder eines Service liegen in **einem** Keychain-Eintrag als JSON

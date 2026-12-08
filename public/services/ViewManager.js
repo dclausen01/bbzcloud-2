@@ -1,7 +1,6 @@
 'use strict';
 
-const { WebContentsView, session, Menu, shell } = require('electron');
-const { shouldOpenExternally } = require('./externalLinks');
+const { WebContentsView, session, Menu } = require('electron');
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -237,10 +236,6 @@ class ViewManager {
 
   _installWindowOpenHandler(_appId, view) {
     view.webContents.setWindowOpenHandler(({ url }) => {
-      if (shouldOpenExternally(url)) {
-        shell.openExternal(url);
-        return { action: 'deny' };
-      }
       if (!url.includes('about:blank')) {
         if (this._createWebviewWindow) this._createWebviewWindow(url, 'BBZCloud');
         return { action: 'deny' };
