@@ -274,6 +274,14 @@ Spinner bleibt stehen, und in schul.cloud stapeln sich dutzende Geräte.
 - Der injizierte Code liefert jetzt `{state, status, body}` statt eines Strings.
   Nur so lässt sich ein abgelehntes Kennwort von einer Serverstörung
   unterscheiden.
+- **Die Antwort vollständig parsen, nur für den Renderer kürzen.** Bis 2.6.1
+  wurde der Antworttext schon *vor* `JSON.parse` auf 500 Zeichen gekürzt. Eine
+  erfolgreiche Antwort (`{token, user}`, das Token allein ~500 Zeichen) war
+  dann kein gültiges JSON mehr und galt als `NO_TOKEN` → „Anmeldedaten
+  abgelehnt“, obwohl schul.cloud die Anmeldung angenommen und ein Gerät
+  angelegt hatte. Aufgefallen ist das erst, als Neustarts des Chat-Servers
+  (ohne `SESSION_SECRET` gelten Tokens nur bis zum Neustart) eine frische
+  Anmeldung erzwangen.
 - **4xx (ausser 408/429) und „Antwort ohne Token" sind endgültig.**
   `stopBbzChatAutoLogin` setzt `failedLogins`, blendet das Overlay aus und zeigt
   einen dauerhaften Hinweis auf das Verschlüsselungskennwort.

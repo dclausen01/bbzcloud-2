@@ -168,17 +168,20 @@ const isBbzChatUrl = (url) => {
 // Antwort von BBZ Chats /api/login lesbar machen. Neuere Server nennen den
 // Schritt, an dem es scheiterte ('credentials', 'unlock', 'session'), und
 // die Meldung von schul.cloud. Aeltere liefern nur { error }.
-const describeBbzChatLoginError = (body) => {
+const describeBbzChatLoginError = ({ state, status, body } = {}) => {
   let data = null;
   try { data = JSON.parse(body || ''); } catch (_) { /* kein JSON */ }
   const stage = data && typeof data.stage === 'string' ? data.stage : '';
   const serverMessage = data && typeof data.error === 'string' ? data.error.trim().slice(0, 200) : '';
+  const http = status ? ` (HTTP ${status})` : '';
   const hint =
-    stage === 'credentials'
-      ? 'Die Anmeldung bei schul.cloud mit E-Mail-Adresse und Passwort ist fehlgeschlagen.'
-      : stage === 'unlock'
-        ? 'E-Mail-Adresse und Passwort stimmen, aber das Verschlüsselungskennwort passt nicht.'
-        : 'Der Server hat die Anmeldung zurückgewiesen.';
+    state === 'NO_TOKEN'
+      ? `Der Server hat geantwortet, aber kein Anmelde-Token geliefert${http}.`
+      : stage === 'credentials'
+        ? 'Die Anmeldung bei schul.cloud mit E-Mail-Adresse und Passwort ist fehlgeschlagen.'
+        : stage === 'unlock'
+          ? 'E-Mail-Adresse und Passwort stimmen, aber das Verschlüsselungskennwort passt nicht.'
+          : `Der Server hat die Anmeldung zurückgewiesen${http}.`;
   return { stage, serverMessage, hint };
 };
 
@@ -2507,12 +2510,21 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
                     // Antworttext einmal lesen und mitgeben: nur damit laesst
                     // sich im Renderer ein falsches Kennwort von einer
                     // Serverstoerung unterscheiden.
+                    //
+                    // VOLLSTAENDIG lesen und parsen, gekuerzt wird nur, was an
+                    // den Renderer geht. Vorher wurde schon vor JSON.parse auf
+                    // 500 Zeichen gekuerzt — eine ERFOLGREICHE Antwort (Token
+                    // allein ~500 Zeichen, dazu das Profil) war dann kein
+                    // gueltiges JSON mehr und galt als "abgelehnt", obwohl
+                    // schul.cloud die Anmeldung angenommen und ein Geraet
+                    // angelegt hatte.
                     let bodyText = '';
-                    try { bodyText = (await response.text()).slice(0, 500); } catch (e) { /* egal */ }
+                    try { bodyText = await response.text(); } catch (e) { /* egal */ }
+                    const bodySnippet = bodyText.slice(0, 500);
 
                     if (!response.ok) {
-                      console.error('[BBZ Chat] Login API error:', response.status, bodyText);
-                      return { state: 'API_ERROR', status: response.status, body: bodyText };
+                      console.error('[BBZ Chat] Login API error:', response.status, bodySnippet);
+                      return { state: 'API_ERROR', status: response.status, body: bodySnippet };
                     }
 
                     let data = null;
@@ -2524,8 +2536,8 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
                       return { state: 'TOKEN_STORED' };
                     }
 
-                    console.error('[BBZ Chat] No token in response:', bodyText);
-                    return { state: 'NO_TOKEN', status: response.status, body: bodyText };
+                    console.error('[BBZ Chat] No token in response:', response.status, bodySnippet);
+                    return { state: 'NO_TOKEN', status: response.status, body: bodySnippet };
                   } catch (err) {
                     console.error('[BBZ Chat] Login fetch error:', err && err.message);
                     return { state: 'FETCH_ERROR', message: err && err.message };
@@ -2581,14 +2593,17 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
                 // Den Grund mit anzeigen: In BBZ Cloud lassen sich die
                 // Entwicklertools nicht oeffnen, und "abgelehnt" allein half
                 // bei der Fehlersuche nicht weiter.
-                const { stage, serverMessage, hint } = describeBbzChatLoginError(loginResult.body);
+                const { stage, serverMessage, hint } = describeBbzChatLoginError(loginResult);
                 console.warn('[BBZ Chat] Anmeldung abgelehnt:', status, stage || '(ohne Schritt)', serverMessage);
+                const noToken = loginState === 'NO_TOKEN';
                 stopBbzChatAutoLogin(
                   id,
-                  'BBZ Chat: Anmeldedaten abgelehnt',
+                  noToken ? 'BBZ Chat: Anmeldung fehlgeschlagen' : 'BBZ Chat: Anmeldedaten abgelehnt',
                   `${hint} ` +
                   (serverMessage ? `Meldung des Servers: „${serverMessage}“. ` : '') +
-                  'Bitte die Zugangsdaten in den Einstellungen prüfen und die App danach neu laden. ' +
+                  (noToken
+                    ? 'Bitte die App neu laden. '
+                    : 'Bitte die Zugangsdaten in den Einstellungen prüfen und die App danach neu laden. ') +
                   'Die automatische Anmeldung wurde gestoppt, damit nicht laufend neue Geräte in schul.cloud angelegt werden.'
                 );
                 break;
