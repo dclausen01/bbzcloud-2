@@ -629,6 +629,11 @@ function SettingsPanel({ onClose, onOpenShortcuts }) {
               onChange={(e) => setCredentials(prev => ({ ...prev, webuntisEmail: e.target.value }))}
               placeholder="WebUntis Benutzername"
             />
+            {credentials.email && credentials.email.endsWith('@bbz-rd-eck.de') && (
+              <Text fontSize="xs" color="gray.500" mt={1}>
+                Lehrkräfte: Das Kürzel wird auch für die Anmeldung in der NotenApp verwendet (zusammen mit dem normalen Passwort).
+              </Text>
+            )}
           </FormControl>
 
           <FormControl>

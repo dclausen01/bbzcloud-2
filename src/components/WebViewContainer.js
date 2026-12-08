@@ -19,15 +19,32 @@ import { useViewBoundsBinding } from '../hooks/useWebContentsView';
 //
 // Phase 0:  moodle (simple form-fill login)
 // Phase 2a: wiki, fobizz, taskcards (no auto-login), bbb (simple form-fill)
-// Phase 2b: cryptpad (popup override only), schulportal (periodic form check),
-//           nextcloud (multi-step ADFS/SAML)
+// Phase 2b: schulportal (periodic form check), nextcloud (multi-step ADFS/SAML)
 // Phase 2c: outlook (ADFS + clearHistory), schulcloud/BBZ Chat (multi-step +
 //           encryption password), webuntis (React-fiber valueTracker injection)
+// 2.6.2:    notenapp (einfaches Formular, nur Lehrkraefte). CryptPad ist aus
+//           der Leiste ins Apps-Menue gewandert und laeuft dort wie alle
+//           Apps-Menue-Eintraege als <webview> — deshalb NICHT mehr hier
+//           (sonst suchte die Ansicht eine WebContentsView, die es nicht gibt).
 const WCV_APPS = new Set([
   'moodle', 'wiki', 'fobizz', 'taskcards', 'bbb',
-  'cryptpad', 'schulportal', 'nextcloud',
+  'schulportal', 'nextcloud', 'notenapp',
   'outlook', 'schulcloud', 'webuntis',
 ]);
+
+// CryptPad meldet "Popups blockiert", sobald window.open null liefert — und
+// das tut es, weil BBZ Cloud neue Fenster selbst oeffnet und dem Aufrufer
+// verweigert. Gibt ein Ersatzobjekt zurueck und raeumt die Warnung weg.
+const CRYPTPAD_POPUP_FIX_JS = `
+  window.open = new Proxy(window.open, {
+    apply(target, thisArg, args) {
+      const result = Reflect.apply(target, thisArg, args);
+      return result || { closed: false };
+    }
+  });
+  const warn = document.querySelector('.cp-popup-warning');
+  if (warn) warn.remove();
+`;
 
 // Force a fresh navigation for a WCV — needed for apps where
 // webContents.reload() is unreliable (e.g. Outlook/OWA, which can stay on
@@ -168,17 +185,20 @@ const isBbzChatUrl = (url) => {
 // Antwort von BBZ Chats /api/login lesbar machen. Neuere Server nennen den
 // Schritt, an dem es scheiterte ('credentials', 'unlock', 'session'), und
 // die Meldung von schul.cloud. Aeltere liefern nur { error }.
-const describeBbzChatLoginError = (body) => {
+const describeBbzChatLoginError = ({ state, status, body } = {}) => {
   let data = null;
   try { data = JSON.parse(body || ''); } catch (_) { /* kein JSON */ }
   const stage = data && typeof data.stage === 'string' ? data.stage : '';
   const serverMessage = data && typeof data.error === 'string' ? data.error.trim().slice(0, 200) : '';
+  const http = status ? ` (HTTP ${status})` : '';
   const hint =
-    stage === 'credentials'
-      ? 'Die Anmeldung bei schul.cloud mit E-Mail-Adresse und Passwort ist fehlgeschlagen.'
-      : stage === 'unlock'
-        ? 'E-Mail-Adresse und Passwort stimmen, aber das Verschlüsselungskennwort passt nicht.'
-        : 'Der Server hat die Anmeldung zurückgewiesen.';
+    state === 'NO_TOKEN'
+      ? `Der Server hat geantwortet, aber kein Anmelde-Token geliefert${http}.`
+      : stage === 'credentials'
+        ? 'Die Anmeldung bei schul.cloud mit E-Mail-Adresse und Passwort ist fehlgeschlagen.'
+        : stage === 'unlock'
+          ? 'E-Mail-Adresse und Passwort stimmen, aber das Verschlüsselungskennwort passt nicht.'
+          : `Der Server hat die Anmeldung zurückgewiesen${http}.`;
   return { stage, serverMessage, hint };
 };
 
@@ -190,6 +210,13 @@ const describeBbzChatLoginError = (body) => {
 // die erste Injection zu früh, existierte überhaupt kein Wiederholungs-
 // mechanismus — der Login blieb bis zum nächsten ausdrücklichen Reload liegen.
 const LOGIN_WATCHERS = {
+  // NotenApp: serverseitiges Formular (POST /login). Nach Sitzungsablauf
+  // landet man ohne weiteres Ereignis wieder hier.
+  notenapp: `(function() {
+                const form = document.querySelector('form[action="/login"]');
+                return !!(form && form.querySelector('input[name="username"]') &&
+                          form.querySelector('input[name="password"]'));
+              })()`,
   schulportal: `(function() {
                 const u = document.querySelector('input#username');
                 const p = document.querySelector('input#password');
@@ -1248,20 +1275,7 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
         const proxy = getWcvProxy(appId);
         applyZoom(null, appId);
 
-        if (appId === 'cryptpad') {
-          // No credential injection; just suppress the "popups blocked" warning
-          proxy.executeJavaScript(`
-            window.open = new Proxy(window.open, {
-              apply(target, thisArg, args) {
-                const result = Reflect.apply(target, thisArg, args);
-                return result || { closed: false };
-              }
-            });
-            const warn = document.querySelector('.cp-popup-warning');
-            if (warn) warn.remove();
-          `).catch(() => {});
-
-        } else if (appId === 'schulportal') {
+        if (appId === 'schulportal') {
           // Reset on each dom-ready so session-expiry triggers re-injection
           credsAreSet.current[appId] = false;
           injectCredentials(proxy, appId);
@@ -1284,7 +1298,7 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
           credsAreSet.current[appId] = false;
           injectCredentials(proxy, appId);
 
-        } else if (appId === 'wiki') {
+        } else if (appId === 'wiki' || appId === 'notenapp') {
           // Reset on each dom-ready so session-expiry/logout triggers re-injection
           credsAreSet.current[appId] = false;
           injectCredentials(proxy, appId);
@@ -1780,6 +1794,12 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
         window.electron.getCredentials({ service: 'bbzcloud', account: 'schulportalPassword' }),
       ]);
       if (!u?.success || !u.password?.trim() || !p?.success || !p.password?.trim()) return;
+    }
+    // Die NotenApp braucht das Lehrerkuerzel (= WebUntis-Login); ohne das
+    // passiert nichts, also auch nicht abdunkeln.
+    if (id === 'notenapp') {
+      const k = await window.electron.getCredentials({ service: 'bbzcloud', account: 'webuntisEmail' });
+      if (!k?.success || !k.password?.trim()) return;
     }
     try {
       // Mit Zeitlimit: eine haengende Seite beantwortet executeJavaScript nicht,
@@ -2421,6 +2441,80 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
           break;
         }
 
+        case 'notenapp': {
+          // Benutzername ist das Lehrerkuerzel — dasselbe wie der WebUntis-
+          // Login —, das Passwort das normale Schulpasswort.
+          const kuerzelResult = await window.electron.getCredentials({
+            service: 'bbzcloud',
+            account: 'webuntisEmail'
+          });
+          const kuerzel = kuerzelResult?.success ? (kuerzelResult.password || '').trim() : '';
+          if (!kuerzel) {
+            console.log('[notenapp] Kein Lehrerkuerzel (WebUntis-Login) hinterlegt - keine automatische Anmeldung');
+            break;
+          }
+
+          const notenState = await webview.executeJavaScript(`
+            (function() {
+              const form = document.querySelector('form[action="/login"]');
+              const u = form && form.querySelector('input[name="username"]');
+              const p = form && form.querySelector('input[name="password"]');
+              if (!u || !p) return { state: 'logged-in' };
+              // Nach falschen Zugangsdaten zeigt die NotenApp die Maske erneut,
+              // mit <p class="err">Benutzername oder Passwort ist falsch.</p>
+              const err = document.querySelector('p.err');
+              return { state: 'form', error: err ? err.textContent.trim().slice(0, 200) : '' };
+            })()
+          `);
+
+          if (!notenState || notenState.state === 'logged-in') {
+            credsAreSet.current[id] = true;
+            break;
+          }
+
+          // Fehlermeldung nach UNSEREM Versuch: nicht erneut abschicken —
+          // wiederholte Fehlversuche koennen das Konto sperren. Eine Meldung
+          // ohne vorherigen Versuch (etwa von einer Eingabe von Hand) haelt
+          // die Anmeldung dagegen nicht auf.
+          if (notenState.error && (submitAttempts.current[id] || 0) > 0) {
+            failedLogins.current[id] = true;
+            console.warn('[notenapp] Anmeldung abgelehnt - Auto-Login gestoppt:', notenState.error);
+            toast({
+              id: 'notenapp-login-failed',
+              title: 'NotenApp: Anmeldung fehlgeschlagen',
+              description:
+                `Die NotenApp meldet: „${notenState.error}“ ` +
+                'Angemeldet wird mit dem WebUntis-Login (Lehrerkürzel) und dem normalen Passwort. ' +
+                'Bitte beides in den Einstellungen prüfen und die App danach neu laden.',
+              status: 'error',
+              duration: null,
+              isClosable: true,
+            });
+            break;
+          }
+
+          const notenSubmitted = await webview.executeJavaScript(`
+            (function() {
+              const form = document.querySelector('form[action="/login"]');
+              const u = form && form.querySelector('input[name="username"]');
+              const p = form && form.querySelector('input[name="password"]');
+              if (!u || !p) return false;
+              u.value = ${JSON.stringify(kuerzel)};
+              p.value = ${JSON.stringify(password)};
+              const stay = form.querySelector('input[name="angemeldet_bleiben"]');
+              if (stay) stay.checked = true;
+              if (typeof form.requestSubmit === 'function') form.requestSubmit();
+              else form.submit();
+              return true;
+            })()
+          `);
+          if (notenSubmitted === true) {
+            noteSubmit(id);
+            credsAreSet.current[id] = true;
+          }
+          break;
+        }
+
         case 'schulcloud':
           try {
             console.log('[schul.cloud] === Starting credential injection ===');
@@ -2507,12 +2601,21 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
                     // Antworttext einmal lesen und mitgeben: nur damit laesst
                     // sich im Renderer ein falsches Kennwort von einer
                     // Serverstoerung unterscheiden.
+                    //
+                    // VOLLSTAENDIG lesen und parsen, gekuerzt wird nur, was an
+                    // den Renderer geht. Vorher wurde schon vor JSON.parse auf
+                    // 500 Zeichen gekuerzt — eine ERFOLGREICHE Antwort (Token
+                    // allein ~500 Zeichen, dazu das Profil) war dann kein
+                    // gueltiges JSON mehr und galt als "abgelehnt", obwohl
+                    // schul.cloud die Anmeldung angenommen und ein Geraet
+                    // angelegt hatte.
                     let bodyText = '';
-                    try { bodyText = (await response.text()).slice(0, 500); } catch (e) { /* egal */ }
+                    try { bodyText = await response.text(); } catch (e) { /* egal */ }
+                    const bodySnippet = bodyText.slice(0, 500);
 
                     if (!response.ok) {
-                      console.error('[BBZ Chat] Login API error:', response.status, bodyText);
-                      return { state: 'API_ERROR', status: response.status, body: bodyText };
+                      console.error('[BBZ Chat] Login API error:', response.status, bodySnippet);
+                      return { state: 'API_ERROR', status: response.status, body: bodySnippet };
                     }
 
                     let data = null;
@@ -2524,8 +2627,8 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
                       return { state: 'TOKEN_STORED' };
                     }
 
-                    console.error('[BBZ Chat] No token in response:', bodyText);
-                    return { state: 'NO_TOKEN', status: response.status, body: bodyText };
+                    console.error('[BBZ Chat] No token in response:', response.status, bodySnippet);
+                    return { state: 'NO_TOKEN', status: response.status, body: bodySnippet };
                   } catch (err) {
                     console.error('[BBZ Chat] Login fetch error:', err && err.message);
                     return { state: 'FETCH_ERROR', message: err && err.message };
@@ -2581,14 +2684,17 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
                 // Den Grund mit anzeigen: In BBZ Cloud lassen sich die
                 // Entwicklertools nicht oeffnen, und "abgelehnt" allein half
                 // bei der Fehlersuche nicht weiter.
-                const { stage, serverMessage, hint } = describeBbzChatLoginError(loginResult.body);
+                const { stage, serverMessage, hint } = describeBbzChatLoginError(loginResult);
                 console.warn('[BBZ Chat] Anmeldung abgelehnt:', status, stage || '(ohne Schritt)', serverMessage);
+                const noToken = loginState === 'NO_TOKEN';
                 stopBbzChatAutoLogin(
                   id,
-                  'BBZ Chat: Anmeldedaten abgelehnt',
+                  noToken ? 'BBZ Chat: Anmeldung fehlgeschlagen' : 'BBZ Chat: Anmeldedaten abgelehnt',
                   `${hint} ` +
                   (serverMessage ? `Meldung des Servers: „${serverMessage}“. ` : '') +
-                  'Bitte die Zugangsdaten in den Einstellungen prüfen und die App danach neu laden. ' +
+                  (noToken
+                    ? 'Bitte die App neu laden. '
+                    : 'Bitte die Zugangsdaten in den Einstellungen prüfen und die App danach neu laden. ') +
                   'Die automatische Anmeldung wurde gestoppt, damit nicht laufend neue Geräte in schul.cloud angelegt werden.'
                 );
                 break;
@@ -3750,6 +3856,12 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
       addWebviewListener(webview, 'dom-ready', async () => {
         if (activeWebView && activeWebView.id === id) {
           onNavigate(webview.getURL());
+        }
+        // CryptPad (Apps-Menue): Popup-Warnung unterdruecken, siehe
+        // CRYPTPAD_POPUP_FIX_JS. Vorher lief das in der WebContentsView der
+        // Leiste.
+        if (id === 'cryptpad') {
+          webview.executeJavaScript(CRYPTPAD_POPUP_FIX_JS).catch(() => {});
         }
         setTimeout(async () => {
           await applyZoom(webview, id);

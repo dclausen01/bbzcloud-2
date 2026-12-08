@@ -274,6 +274,14 @@ Spinner bleibt stehen, und in schul.cloud stapeln sich dutzende Geräte.
 - Der injizierte Code liefert jetzt `{state, status, body}` statt eines Strings.
   Nur so lässt sich ein abgelehntes Kennwort von einer Serverstörung
   unterscheiden.
+- **Die Antwort vollständig parsen, nur für den Renderer kürzen.** Bis 2.6.1
+  wurde der Antworttext schon *vor* `JSON.parse` auf 500 Zeichen gekürzt. Eine
+  erfolgreiche Antwort (`{token, user}`, das Token allein ~500 Zeichen) war
+  dann kein gültiges JSON mehr und galt als `NO_TOKEN` → „Anmeldedaten
+  abgelehnt“, obwohl schul.cloud die Anmeldung angenommen und ein Gerät
+  angelegt hatte. Aufgefallen ist das erst, als Neustarts des Chat-Servers
+  (ohne `SESSION_SECRET` gelten Tokens nur bis zum Neustart) eine frische
+  Anmeldung erzwangen.
 - **4xx (ausser 408/429) und „Antwort ohne Token" sind endgültig.**
   `stopBbzChatAutoLogin` setzt `failedLogins`, blendet das Overlay aus und zeigt
   einen dauerhaften Hinweis auf das Verschlüsselungskennwort.
@@ -394,7 +402,7 @@ fehlenden Zugangsdaten jeden Wächter-Tick. Aufgehellt wird im `finally` von
     Genau das ist bei OWA der Fall; dafür gibt es den Gesundheitscheck (siehe
     „Selbstheilung der WebContentsViews"). Auf `resume` allein ist ebenfalls
     kein Verlass: Windows-Modern-Standby meldet nicht immer ein `resume`.
-- **Benutzer-Filterung**: In `App.js` (`filterNavigationButtons`) wird anhand der E-Mail-Domain (`@bbz-rd-eck.de`) unterschieden, ob der Nutzer Lehrer (alle Apps) oder Schüler (eingeschränkte Apps) ist. Schüler erhalten Zugriff auf: `schulcloud`, `moodle`, `nextcloud`, `cryptpad`, `webuntis`, `wiki`.
+- **Benutzer-Filterung**: In `App.js` (`filterNavigationButtons`) wird anhand der E-Mail-Domain (`@bbz-rd-eck.de`) unterschieden, ob der Nutzer Lehrer (alle Apps) oder Schüler (eingeschränkte Apps) ist. Schüler erhalten Zugriff auf: `schulcloud`, `moodle`, `nextcloud`, `webuntis`, `wiki`. Die `notenapp` ist nur für Lehrkräfte; CryptPad steht seit 2.6.2 im Apps-Menü und ist dort für alle sichtbar.
 - **macOS Memory Management**: Implementiert eine aggressive Cache-Bereinigung für Bilder und WebViews, um Speicherlecks unter macOS zu verhindern.
 - **Fenster-Sichtbarkeit**: `ensureWindowBoundsVisible` stellt sicher, dass Fenster nicht außerhalb des sichtbaren Bildschirmbereichs wiederhergestellt werden (z.B. bei Monitorwechsel).
 
@@ -418,8 +426,8 @@ Wichtige Konfigurationsdateien:
 - **`package.json`**: Definiert Build-Konfigurationen für Electron Builder (Icons, AppIds, File Associations).
 
 ### Navigationsbuttons vs. Apps-Dropdown
-- **Navigationsbuttons** (definiert in `SettingsContext.js` → `defaultSettings.navigationButtons`): Hauptleiste, immer sichtbar, haben WebViews im Hauptfenster mit Credential-Injection. Schlüssel: `schulcloud` (auch BBZ Chat via `useBbzChat`-Toggle), `moodle`, `bbb`, `outlook`, `nextcloud`, `cryptpad`, `taskcards`, `webuntis`, `fobizz`, `wiki`, `schulportal`.
-- **Apps-Dropdown** (`standardApps` + Custom Apps): Öffnen in separatem Fenster, keine automatische Credential-Injection. Enthält u.a. `MS Office` (https://m365.cloud.microsoft/apps/?auth=2).
+- **Navigationsbuttons** (definiert in `SettingsContext.js` → `defaultSettings.navigationButtons`): Hauptleiste, immer sichtbar, haben WebViews im Hauptfenster mit Credential-Injection. Schlüssel: `schulcloud` (auch BBZ Chat via `useBbzChat`-Toggle), `moodle`, `bbb`, `outlook`, `nextcloud`, `notenapp` (nur Lehrkräfte), `taskcards`, `webuntis`, `fobizz`, `wiki`, `schulportal`.
+- **Apps-Dropdown** (`standardApps` + Custom Apps): Öffnen in separatem Fenster, keine automatische Credential-Injection. Enthält u.a. `MS Office` (https://m365.cloud.microsoft/apps/?auth=2) und `CryptPad` (bis 2.6.1 in der Leiste). Apps-Menü-Einträge laufen als `<webview>`, nicht als WebContentsView — eine ID darf deshalb nicht zugleich in `WCV_APPS` stehen. Für CryptPad läuft im `dom-ready` der Webviews `CRYPTPAD_POPUP_FIX_JS` (unterdrückt „Popups blockiert“).
 
 ## 5. Entwicklung
 
@@ -453,6 +461,7 @@ Die automatische Anmeldung ist in `WebViewContainer.js` implementiert und wird a
 | **BBZ Chat** | Direkter API-Call: `fetch('/api/login', {email, password, securityPassword})` → Token in `localStorage('schulchat_token')` speichern → `webview.reload()`. Umgeht die React-19-Login-Form komplett. Webview-ID ist `schulcloud` (URL-Erkennung via `chat.bbz-rd-eck.com`). |
 | **WebUntis** | Periodenbasiert, eigene Selektor-Logik |
 | **Schulportal** | Keycloak: `input#username` + `input#password` → `input#kc-login` |
+| **NotenApp** | `https://noten.bbz-rd-eck.com`, serverseitiges Formular `form[action="/login"]`: `username` = Lehrerkürzel aus dem **WebUntis-Login** (`webuntisEmail`), `password` = normales Passwort, `angemeldet_bleiben` angehakt, `requestSubmit()`. Ohne WebUntis-Login keine Anmeldung. Fehlversuch erkennt man an `p.err` („Benutzername oder Passwort ist falsch.“) — nach einem eigenen Versuch stoppt der Auto-Login mit Meldung (Kontosperre vermeiden). |
 
 **Nicht (mehr) unterstützt:** Für `handbook`, `antraege` und `office` existierten
 Handler, die nie erreichbar waren — die Dropdown-App „Handbuch" hat die ID
