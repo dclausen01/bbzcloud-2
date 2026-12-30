@@ -105,6 +105,19 @@ const colors = {
     800: '#00838f',
     900: '#006064',
   },
+  // Twonote: Markenfarbe #1f3a5f
+  twonote: {
+    50: '#e8eef6',
+    100: '#c3d1e3',
+    200: '#89a3c6',
+    300: '#4f72a3',
+    400: '#2f5487',
+    500: '#1f3a5f',
+    600: '#1a3150',
+    700: '#152841',
+    800: '#101f33',
+    900: '#0b1624',
+  },
   notenapp: {
     50: '#e8eaf6',
     100: '#c5cae9',
@@ -259,6 +272,15 @@ const components = {
         color: 'white',
         _hover: {
           bg: props.colorMode === 'dark' ? 'taskcards.700' : 'taskcards.600',
+        },
+      }),
+      // Im dunklen Modus heller als die Markenfarbe, sonst verschwindet der
+      // Knopf fast in der dunklen Leiste.
+      twonote: (props) => ({
+        bg: props.colorMode === 'dark' ? 'twonote.400' : 'twonote.500',
+        color: 'white',
+        _hover: {
+          bg: props.colorMode === 'dark' ? 'twonote.300' : 'twonote.600',
         },
       }),
       notenapp: (props) => ({

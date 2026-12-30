@@ -402,7 +402,7 @@ fehlenden Zugangsdaten jeden Wächter-Tick. Aufgehellt wird im `finally` von
     Genau das ist bei OWA der Fall; dafür gibt es den Gesundheitscheck (siehe
     „Selbstheilung der WebContentsViews"). Auf `resume` allein ist ebenfalls
     kein Verlass: Windows-Modern-Standby meldet nicht immer ein `resume`.
-- **Benutzer-Filterung**: In `App.js` (`filterNavigationButtons`) wird anhand der E-Mail-Domain (`@bbz-rd-eck.de`) unterschieden, ob der Nutzer Lehrer (alle Apps) oder Schüler (eingeschränkte Apps) ist. Schüler erhalten Zugriff auf: `schulcloud`, `moodle`, `nextcloud`, `webuntis`, `wiki`. Die `notenapp` ist nur für Lehrkräfte; CryptPad steht seit 2.6.2 im Apps-Menü und ist dort für alle sichtbar.
+- **Benutzer-Filterung**: In `App.js` (`filterNavigationButtons`) wird anhand der E-Mail-Domain (`@bbz-rd-eck.de`) unterschieden, ob der Nutzer Lehrer (alle Apps) oder Schüler (eingeschränkte Apps) ist. Schüler erhalten Zugriff auf: `schulcloud`, `moodle`, `nextcloud`, `twonote`, `webuntis`, `wiki`. Die `notenapp` ist nur für Lehrkräfte; CryptPad steht seit 2.6.2 im Apps-Menü und ist dort für alle sichtbar.
 - **macOS Memory Management**: Implementiert eine aggressive Cache-Bereinigung für Bilder und WebViews, um Speicherlecks unter macOS zu verhindern.
 - **Fenster-Sichtbarkeit**: `ensureWindowBoundsVisible` stellt sicher, dass Fenster nicht außerhalb des sichtbaren Bildschirmbereichs wiederhergestellt werden (z.B. bei Monitorwechsel).
 
@@ -426,7 +426,7 @@ Wichtige Konfigurationsdateien:
 - **`package.json`**: Definiert Build-Konfigurationen für Electron Builder (Icons, AppIds, File Associations).
 
 ### Navigationsbuttons vs. Apps-Dropdown
-- **Navigationsbuttons** (definiert in `SettingsContext.js` → `defaultSettings.navigationButtons`): Hauptleiste, immer sichtbar, haben WebViews im Hauptfenster mit Credential-Injection. Schlüssel: `schulcloud` (auch BBZ Chat via `useBbzChat`-Toggle), `moodle`, `bbb`, `outlook`, `nextcloud`, `notenapp` (nur Lehrkräfte), `taskcards`, `webuntis`, `fobizz`, `wiki`, `schulportal`.
+- **Navigationsbuttons** (definiert in `SettingsContext.js` → `defaultSettings.navigationButtons`): Hauptleiste, immer sichtbar, haben WebViews im Hauptfenster mit Credential-Injection. Schlüssel: `schulcloud` (auch BBZ Chat via `useBbzChat`-Toggle), `moodle`, `bbb`, `outlook`, `nextcloud`, `twonote` (seit 2.6.3), `notenapp` (nur Lehrkräfte), `taskcards`, `webuntis`, `fobizz`, `wiki`, `schulportal`.
 - **Apps-Dropdown** (`standardApps` + Custom Apps): Öffnen in separatem Fenster, keine automatische Credential-Injection. Enthält u.a. `MS Office` (https://m365.cloud.microsoft/apps/?auth=2) und `CryptPad` (bis 2.6.1 in der Leiste). Apps-Menü-Einträge laufen als `<webview>`, nicht als WebContentsView — eine ID darf deshalb nicht zugleich in `WCV_APPS` stehen. Für CryptPad läuft im `dom-ready` der Webviews `CRYPTPAD_POPUP_FIX_JS` (unterdrückt „Popups blockiert“).
 
 ## 5. Entwicklung
@@ -462,6 +462,7 @@ Die automatische Anmeldung ist in `WebViewContainer.js` implementiert und wird a
 | **WebUntis** | Periodenbasiert, eigene Selektor-Logik |
 | **Schulportal** | Keycloak: `input#username` + `input#password` → `input#kc-login` |
 | **NotenApp** | `https://noten.bbz-rd-eck.com`, serverseitiges Formular `form[action="/login"]`: `username` = Lehrerkürzel aus dem **WebUntis-Login** (`webuntisEmail`), `password` = normales Passwort, `angemeldet_bleiben` angehakt, `requestSubmit()`. Ohne WebUntis-Login keine Anmeldung. Fehlversuch erkennt man an `p.err` („Benutzername oder Passwort ist falsch.“) — nach einem eigenen Versuch stoppt der Auto-Login mit Meldung (Kontosperre vermeiden). |
+| **Twonote** | `https://twonotes.bbz-rd-eck.com`, Notizbuch-App des BBZ (Ersatz für OneNote), für alle. LDAP wie Moodle: Schul-E-Mail (klein) + Schulpasswort. Skript und Wächter in `src/utils/twonoteLogin.js`. Abgemeldet zeigt die Kopfleiste `button.account` mit aria-label „Anmelden“; in breiter Ansicht öffnet er erst das Konto-Menü (`[data-menu="konto"] button[data-konto="open"]`), schmal gleich `dialog.accountdialog` mit `username`/`password`. Twonote lädt beim Anmelden keine Seite neu, das Skript wartet deshalb selbst auf das Ergebnis (Fenster zu = angemeldet). „Benutzername oder Passwort falsch“, „Kein Twonote-Konto“ und „Zu viele Versuche“ (`[role="alert"]`) stoppen den Auto-Login mit Meldung. Offline fehlt der Knopf, dann passiert nichts. Läuft die Sitzung ab, steht wieder „Anmelden“ da und der Wächter meldet neu an. Gleiche Logik in der mobilen App. |
 
 **Nicht (mehr) unterstützt:** Für `handbook`, `antraege` und `office` existierten
 Handler, die nie erreichbar waren — die Dropdown-App „Handbuch" hat die ID

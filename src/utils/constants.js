@@ -58,6 +58,7 @@ export const URLS = {
   
   // Productivity applications
   NEXTCLOUD: 'https://cloud.bbz-rd-eck.de',                                // Nextcloud
+  TWONOTE: 'https://twonotes.bbz-rd-eck.com',                              // Notizbuecher (BBZ, Ersatz fuer OneNote)
   OFFICE: 'https://m365.cloud.microsoft/apps/?auth=2',                     // Microsoft Office 365
   CRYPTPAD: 'https://cryptpad.fr/drive',                                  // Encrypted collaborative documents
   TASKCARDS: 'https://bbzrdeck.taskcards.app',                           // Digital task cards
