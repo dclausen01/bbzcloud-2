@@ -132,6 +132,15 @@ const defaultSettings = {
       buttonVariant: 'nextcloud',
       zoom: ZOOM_CONFIG.DEFAULT_ZOOM
     },
+    // Notizbuch-App des BBZ (Ersatz fuer OneNote), fuer alle. Anmeldung wie
+    // bei Moodle mit Schul-E-Mail und Schulpasswort (LDAP).
+    twonote: {
+      visible: true,
+      url: URLS.TWONOTE,
+      title: 'Twonote',
+      buttonVariant: 'twonote',
+      zoom: ZOOM_CONFIG.DEFAULT_ZOOM
+    },
     // Nur fuer Lehrkraefte (siehe filterNavigationButtons in App.js).
     // Anmeldung mit dem WebUntis-Login (Lehrerkuerzel) und dem normalen Passwort.
     notenapp: {

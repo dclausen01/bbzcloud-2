@@ -14,6 +14,7 @@ import {
 } from '@chakra-ui/react';
 import { useSettings } from '../context/SettingsContext';
 import { useViewBoundsBinding } from '../hooks/useWebContentsView';
+import { TWONOTE_LOGIN_WATCHER, buildTwonoteLoginJs } from '../utils/twonoteLogin';
 
 // Apps migrated to WebContentsView. Add more IDs here as migration progresses.
 //
@@ -26,9 +27,10 @@ import { useViewBoundsBinding } from '../hooks/useWebContentsView';
 //           der Leiste ins Apps-Menue gewandert und laeuft dort wie alle
 //           Apps-Menue-Eintraege als <webview> — deshalb NICHT mehr hier
 //           (sonst suchte die Ansicht eine WebContentsView, die es nicht gibt).
+// 2.6.3:    twonote (Anmeldefenster in der Seite, LDAP wie Moodle)
 const WCV_APPS = new Set([
   'moodle', 'wiki', 'fobizz', 'taskcards', 'bbb',
-  'schulportal', 'nextcloud', 'notenapp',
+  'schulportal', 'nextcloud', 'notenapp', 'twonote',
   'outlook', 'schulcloud', 'webuntis',
 ]);
 
@@ -210,6 +212,10 @@ const describeBbzChatLoginError = ({ state, status, body } = {}) => {
 // die erste Injection zu früh, existierte überhaupt kein Wiederholungs-
 // mechanismus — der Login blieb bis zum nächsten ausdrücklichen Reload liegen.
 const LOGIN_WATCHERS = {
+  // Twonote: Knopf "Anmelden" in der Kopfleiste oder offenes Anmeldefenster.
+  // Laeuft die Sitzung ab, springt der Knopf wieder auf "Anmelden".
+  // Siehe utils/twonoteLogin.js.
+  twonote: TWONOTE_LOGIN_WATCHER,
   // NotenApp: serverseitiges Formular (POST /login). Nach Sitzungsablauf
   // landet man ohne weiteres Ereignis wieder hier.
   notenapp: `(function() {
@@ -1298,7 +1304,7 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
           credsAreSet.current[appId] = false;
           injectCredentials(proxy, appId);
 
-        } else if (appId === 'wiki' || appId === 'notenapp') {
+        } else if (appId === 'wiki' || appId === 'notenapp' || appId === 'twonote') {
           // Reset on each dom-ready so session-expiry/logout triggers re-injection
           credsAreSet.current[appId] = false;
           injectCredentials(proxy, appId);
@@ -2437,6 +2443,45 @@ const WebViewContainer = forwardRef(({ activeWebView, onNavigate, standardApps }
               `document.querySelector('button[type="submit"][data-dw-icon="mdi:lock"]').click();`
             );
             credsAreSet.current[id] = true;
+          }
+          break;
+        }
+
+        case 'twonote': {
+          // LDAP wie Moodle: Schul-E-Mail (klein) und Schulpasswort. Das
+          // Skript oeffnet das Anmeldefenster selbst und wartet auf das
+          // Ergebnis, weil Twonote dabei keine Seite neu laedt.
+          const tn = await webview.executeJavaScript(buildTwonoteLoginJs(
+            emailAddress.toLowerCase(),
+            password,
+            (submitAttempts.current[id] || 0) > 0,
+          ));
+          console.log('[twonote] Anmeldung:', tn?.state, tn?.error || '');
+          if (tn?.submitted) noteSubmit(id);
+
+          if (tn?.state === 'invalid') {
+            // Falsches Passwort, kein Twonote-Konto oder zu viele Versuche:
+            // nicht weiter probieren, sonst droht die Sperre des Schulkontos.
+            failedLogins.current[id] = true;
+            console.warn('[twonote] Anmeldung abgelehnt - Auto-Login gestoppt:', tn.error);
+            toast({
+              id: 'twonote-login-failed',
+              title: 'Twonote: Anmeldung fehlgeschlagen',
+              description:
+                `Twonote meldet: „${tn.error || 'Anmeldung abgelehnt'}“ ` +
+                'Angemeldet wird wie bei Moodle mit der Schul-E-Mail und dem Schulpasswort. ' +
+                'Bitte die Zugangsdaten in den Einstellungen prüfen und die App danach neu laden.',
+              status: 'error',
+              duration: null,
+              isClosable: true,
+            });
+          } else if (tn?.state === 'retry' || tn?.state === 'still') {
+            // Noch nicht angemeldet: weitere Ausloeser zulassen. 'retry' war
+            // kein Anmeldeversuch und zaehlt nicht (vgl. Moodle).
+            if (tn.state === 'retry') {
+              loginAttempts.current[id] = Math.max(0, (loginAttempts.current[id] || 1) - 1);
+            }
+            keepInjectionOpen = true;
           }
           break;
         }

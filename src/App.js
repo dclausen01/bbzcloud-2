@@ -433,7 +433,7 @@ function App() {
 
     // CUSTOMIZE: Define which apps students/restricted users can access
     // (CryptPad steht seit 2.6.2 im Apps-Menue und ist dort fuer alle sichtbar.)
-    const allowedApps = ['schulcloud', 'moodle', 'nextcloud', 'webuntis', 'wiki'];
+    const allowedApps = ['schulcloud', 'moodle', 'nextcloud', 'twonote', 'webuntis', 'wiki'];
     return Object.entries(updatedButtons)
       .filter(([key]) => allowedApps.includes(key))
       .reduce((acc, [key, value]) => ({ ...acc, [key]: value }), {});

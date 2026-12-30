@@ -21,7 +21,8 @@ function AppIcon({ id, size = "28px" }) {
       antraege: 'handbook.svg',
       fobizz: 'fobizztools.svg',
       schulportal: 'handbook.svg',
-      notenapp: 'notenapp.svg'
+      notenapp: 'notenapp.svg',
+      twonote: 'twonote.svg'
     };
 
     return `icons/${iconMap[id] || 'link.svg'}`;
